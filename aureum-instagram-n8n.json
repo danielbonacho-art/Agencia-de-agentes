@@ -1,0 +1,351 @@
+{
+  "name": "Aureum Atelier - Geracao e publicacao Instagram",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "07a72cb2-22f9-41e3-a0de-7f89416cbb02",
+      "name": "A cada 5 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "32e6a69e-f5a2-402e-852c-51d8133deaa0",
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Troque apenas o dominio. Credenciais ficam nos nos HTTP Request.\nreturn [{json:{baseUrl:'https://SEU-DOMINIO-AUREUM.com', dryRun:true, autoApprove:true, maxPerExecution:1}}];"
+      },
+      "id": "1ba1d4b1-3e8d-4a35-8a5e-4457f1c1aa82",
+      "name": "Configuracao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const c=$input.first().json;\nif(!/^https:\\/\\//.test(c.baseUrl) || c.baseUrl.includes('SEU-DOMINIO')) throw new Error('Configure a URL HTTPS do backend Aureum no no Configuracao. A previa estatica nao serve.');\nc.baseUrl=c.baseUrl.replace(/\\/$/,'');\nreturn [{json:c}];"
+      },
+      "id": "e588d68c-bb19-4142-92e4-a4147c9f98e5",
+      "name": "Validar configuracao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuracao').first().json.baseUrl + '/api/run' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 180000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "d1c3cec1-94a0-4af2-95ab-44b2cf916db1",
+      "name": "Gerar pecas do calendario",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        0
+      ],
+      "notes": "Selecione a credencial Basic Auth com PANEL_USER e PANEL_PASSWORD do servidor Aureum. Sem repeticao automatica de POST."
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configuracao').first().json.baseUrl + '/api/pieces' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "b736227b-5e77-4506-a23d-969edf9245b6",
+      "name": "Ler fila editorial",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        0
+      ],
+      "notes": "Selecione a credencial Basic Auth com PANEL_USER e PANEL_PASSWORD do servidor Aureum. Sem repeticao automatica de POST."
+    },
+    {
+      "parameters": {
+        "jsCode": "const c=$('Configuracao').first().json;\nconst parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(p=>[p.type,p.value]));\nconst today=`${parts.year}-${parts.month}-${parts.day}`;\nconst hour=`${parts.hour}:${parts.minute}`;\nconst pieces=$input.first().json.pieces;\nif(!Array.isArray(pieces)) throw new Error('Resposta invalida de /api/pieces. Confira o backend e a autenticacao.');\nreturn pieces.filter(p=>p.slot?.date===today && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(p.slot?.hour||'') && p.slot.hour<=hour && ['post','carousel'].includes(p.slot.format) && (p.status==='approved'||(c.autoApprove && p.status==='awaiting_approval')) && !p.publish?.igMediaId && !p.publish?.pendingPublish && !p.publish?.error && !p.publish?.creationId).sort((a,b)=>a.slot.hour.localeCompare(b.slot.hour)).slice(0,c.maxPerExecution).map(p=>({json:{id:p.id,status:p.status,date:p.slot.date,hour:p.slot.hour,format:p.slot.format,caption:p.copy?.caption,dryRun:c.dryRun}}));"
+      },
+      "id": "d984dc36-2b47-42f0-8904-695634437669",
+      "name": "Selecionar pecas vencidas hoje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "if($('Configuracao').first().json.dryRun) return []; // Confira os candidatos no no anterior. Nenhuma aprovacao ou publicacao.\nreturn $input.all();"
+      },
+      "id": "790afa71-81ea-4d87-8973-b195197e860e",
+      "name": "Barreira de modo teste",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuracao').first().json.baseUrl + '/api/pieces/' + encodeURIComponent($json.id) + '/decision' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 180000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"action\": \"approved\", \"note\": \"Publicacao automatica pelo workflow n8n configurado pelo administrador.\"}"
+      },
+      "id": "8e108db1-ba62-470d-92cc-326063b2bf70",
+      "name": "Aprovar peca",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        0
+      ],
+      "notes": "Selecione a credencial Basic Auth com PANEL_USER e PANEL_PASSWORD do servidor Aureum. Sem repeticao automatica de POST."
+    },
+    {
+      "parameters": {
+        "jsCode": "const p=$input.first().json.piece;\nif(!p) throw new Error('API nao retornou a peca apos aprovar.');\nif(p.status==='published'||p.publish?.igMediaId) return []; // A aprovacao pode publicar no proprio backend.\nif(p.publish?.pendingPublish || p.publish?.error || p.publish?.creationId) throw new Error('Publicacao pendente ou com erro. Confira a peca no Aureum e no Instagram antes de repetir.');\nif(p.status!=='approved') throw new Error('A peca nao esta aprovada.');\nreturn [{json:{id:p.id}}];"
+      },
+      "id": "98a55cdf-fcdd-4907-b95f-266184bf889d",
+      "name": "Verificar resultado da aprovacao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuracao').first().json.baseUrl + '/api/pieces/' + encodeURIComponent($json.id) + '/publish' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 180000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "c1ea78f5-2ce4-4097-8f5a-54364ae7acd2",
+      "name": "Publicar no Instagram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        0
+      ],
+      "notes": "Selecione a credencial Basic Auth com PANEL_USER e PANEL_PASSWORD do servidor Aureum. Sem repeticao automatica de POST."
+    },
+    {
+      "parameters": {
+        "jsCode": "const p=$input.first().json.piece;\nif(p?.status!=='published'||!p?.publish?.igMediaId) throw new Error('Publicacao nao confirmada pelo backend. Confira antes de repetir.');\nreturn [{json:{pieceId:p.id,instagramMediaId:p.publish.igMediaId,publishedAt:p.publish.at,status:'published'}}];"
+      },
+      "id": "a05654d7-21af-4919-a266-d886b2dc3b46",
+      "name": "Confirmar publicacao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Aureum Atelier → Instagram | Configuracao\n1. Hospede o backend do ZIP em HTTPS, com persistencia de dados e variaveis do .env.example. A previa estatica nao atende este fluxo.\n2. Configure o app Meta e autorize sua conta no painel Aureum. Tokens permanecem no servidor.\n3. No servidor: SCHEDULER_ENABLED=false, para que apenas o n8n execute a agenda. Reinicie o backend. Use uma unica instancia do backend.\n4. No no Configuracao, informe baseUrl SEM barra final. Em TODOS os 4 nos HTTP Request selecione uma credencial Basic Auth com PANEL_USER e PANEL_PASSWORD. Nao coloque senhas neste JSON.\n5. Execute manualmente com dryRun=true. Isso GERA pecas e LE a fila, mas NAO aprova/publica. Veja os resultados no no Selecionar pecas vencidas hoje. Lista vazia significa que nao ha post/carrossel elegivel para hoje ate o horario atual.\n6. Para operar, altere dryRun=false. autoApprove=true dispensa aprovacao individual; false processa apenas pecas ja aprovadas. Salve e publique/ative o workflow no n8n.\n## Funcionamento e limites\nConsulta a cada 5 minutos; fuso America/Sao_Paulo; no maximo 1 peca por execucao, apenas da data atual. Horarios/temas vem do calendario do Aureum, nao do cron do n8n. /api/run evita recriar slots existentes.\nUsa o gerador de conteudo do ZIP; nao adiciona um modelo de IA externo. Apenas posts e carrosseis. Reels e Stories nao sao publicados por este fluxo.\nA aprovacao pode publicar imediatamente se autoPublish estiver ligado no Aureum; o no seguinte detecta isso e encerra. Modo teste nao impede publicacoes feitas por outros processos: desative primeiro o agendador interno.\nErros HTTP interrompem a execucao; consulte Executions no n8n. Pecas com erro, container existente ou resultado incerto sao excluidas das proximas tentativas: confira manualmente no painel/Instagram antes de corrigir ou repetir. Nao ha notificacoes externas configuradas.\nA renovacao do token ocorre no backend durante a publicacao. Longos periodos sem publicar podem exigir nova autorizacao. Nao ha endpoint de refresh separado no ZIP.\nNao execute manualmente enquanto uma execucao automatica estiver rodando. Configure concorrencia 1 no ambiente n8n quando disponivel. O backend possui bloqueio por peca e identificador de publicacao, mas isso nao equivale a uma transacao distribuida.\nValidacao: JSON, conexoes e logica dos nos Code verificadas localmente. Importacao e execucao no seu n8n/Instagram ainda precisam ser testadas.\n",
+        "height": 900,
+        "width": 1000
+      },
+      "id": "92af756a-07f4-4c55-8c73-5df60699ba15",
+      "name": "Leia antes de ativar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        240,
+        340
+      ]
+    }
+  ],
+  "connections": {
+    "Configuracao": {
+      "main": [
+        [
+          {
+            "node": "Validar configuracao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar configuracao": {
+      "main": [
+        [
+          {
+            "node": "Gerar pecas do calendario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gerar pecas do calendario": {
+      "main": [
+        [
+          {
+            "node": "Ler fila editorial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler fila editorial": {
+      "main": [
+        [
+          {
+            "node": "Selecionar pecas vencidas hoje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Selecionar pecas vencidas hoje": {
+      "main": [
+        [
+          {
+            "node": "Barreira de modo teste",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Barreira de modo teste": {
+      "main": [
+        [
+          {
+            "node": "Aprovar peca",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aprovar peca": {
+      "main": [
+        [
+          {
+            "node": "Verificar resultado da aprovacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar resultado da aprovacao": {
+      "main": [
+        [
+          {
+            "node": "Publicar no Instagram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publicar no Instagram": {
+      "main": [
+        [
+          {
+            "node": "Confirmar publicacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 5 minutos": {
+      "main": [
+        [
+          {
+            "node": "Configuracao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Configuracao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "executionTimeout": 240,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "tags": []
+}
